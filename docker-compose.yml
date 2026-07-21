@@ -1,0 +1,81 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: test_task_postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-test_task}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: test_task_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mock-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.mock
+    container_name: test_task_mock_api
+    ports:
+      - "8001:8001"
+    environment:
+      - DEBUG=true
+    command: uvicorn app.services.mock_api:app --host 0.0.0.0 --port 8001 --reload
+    volumes:
+      - ./app:/app/app
+
+  app:
+    build: .
+    container_name: test_task_app
+    ports:
+      - "8000:8000"
+    environment:
+      # Database
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-test_task}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      # Redis
+      - REDIS_URL=redis://redis:6379/0
+      # External API - теперь указываем на mock-api
+      - EXTERNAL_API_BASE_URL=http://mock-api:8001
+      - CANDIDATE_ID=${CANDIDATE_ID:-test-client}
+      # Application
+      - APP_NAME=${APP_NAME:-File Downloader Service}
+      - DEBUG=${DEBUG:-true}
+      - SECRET_KEY=${SECRET_KEY}
+      # Download settings
+      - MAX_FILES_PER_REQUEST=${MAX_FILES_PER_REQUEST:-3}
+      - MAX_RETRIES=${MAX_RETRIES:-5}
+      - RETRY_AFTER_DEFAULT=${RETRY_AFTER_DEFAULT:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mock-api:
+        condition: service_started
+    volumes:
+      - ./media:/app/media
+      - ./app:/app/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:

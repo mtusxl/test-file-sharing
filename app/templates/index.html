@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Главная - File Download Service{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-8 mx-auto">
+        <div class="card">
+            <div class="card-header bg-primary text-white">
+                <h4 class="mb-0">📥 Скачивание файлов</h4>
+            </div>
+            <div class="card-body">
+                <button id="startDownloadBtn" class="btn btn-success btn-lg w-100 mb-3">
+                    🚀 Скачать данные
+                </button>
+                
+                <div id="statusContainer" style="display: none;">
+                    <div class="alert alert-info">
+                        <h5>Статус скачивания</h5>
+                        <p><strong>Время старта (НСК):</strong> <span id="startTime">-</span></p>
+                        <p><strong>Получено названий:</strong> <span id="totalFiles">0</span></p>
+                        <p><strong>Скачано:</strong> <span id="downloadedFiles">0</span></p>
+                        <div class="progress">
+                            <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%">0%</div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div id="completeMessage" style="display: none;" class="alert alert-success">
+                    ✅ Скачивание успешно завершено!
+                </div>
+                
+                <div id="errorMessage" style="display: none;" class="alert alert-danger">
+                    ❌ Ошибка при скачивании
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let statusPollingInterval = null;
+
+document.addEventListener('DOMContentLoaded', function() {
+    const startBtn = document.getElementById('startDownloadBtn');
+    
+    startBtn.addEventListener('click', function() {
+        startDownload();
+    });
+    
+    // Check initial status
+    checkStatus();
+    statusPollingInterval = setInterval(checkStatus, 2000);
+});
+
+async function startDownload() {
+    try {
+        const response = await fetch('/api/download/start', {
+            method: 'POST'
+        });
+        if (response.ok) {
+            document.getElementById('statusContainer').style.display = 'block';
+            document.getElementById('completeMessage').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+    } catch (error) {
+        console.error('Error starting download:', error);
+    }
+}
+
+async function checkStatus() {
+    try {
+        const response = await fetch('/api/download/status');
+        const status = await response.json();
+        
+        if (status.is_running || status.completed) {
+            document.getElementById('statusContainer').style.display = 'block';
+            document.getElementById('startTime').textContent = status.started_at || '-';
+            document.getElementById('totalFiles').textContent = status.total_files || 0;
+            document.getElementById('downloadedFiles').textContent = status.downloaded_files || 0;
+            
+            let progress = 0;
+            if (status.total_files && status.total_files > 0) {
+                progress = Math.round((status.downloaded_files / status.total_files) * 100);
+                // Ограничиваем прогресс 100%
+                if (progress > 100) progress = 100;
+            }
+            
+            const progressBar = document.getElementById('progressBar');
+            progressBar.style.width = progress + '%';
+            progressBar.textContent = progress + '%';
+            
+            if (status.completed) {
+                document.getElementById('completeMessage').style.display = 'block';
+                document.getElementById('progressBar').className = 'progress-bar bg-success';
+            }
+            
+            if (status.error) {
+                document.getElementById('errorMessage').style.display = 'block';
+                document.getElementById('errorMessage').textContent = '❌ Ошибка: ' + status.error;
+            }
+        }
+    } catch (error) {
+        console.error('Error checking status:', error);
+    }
+}
+</script>
+{% endblock %}
